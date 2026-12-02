@@ -39,6 +39,7 @@ if (_REPOSITORY_ROOT / "FDAgents").is_dir():
     if repository_root not in sys.path:
         sys.path.insert(0, repository_root)
 
+from VivadoMCP import session_transport
 from VivadoMCP.diagnostics import tcl_completion_diagnostic, tcl_failure_diagnostic
 from VivadoMCP.timing_exception_guard import (
     exact_timing_xdc_capture_tcl,
@@ -429,6 +430,9 @@ def start_vivado(log_file: Optional[str] = None, journal_file: Optional[str] = N
     """
     global _vivado_process, _vivado_pid
 
+    if session_transport.enabled():
+        raise RuntimeError("Existing-session backend cannot start Vivado")
+
     if _vivado_process and _vivado_process.isalive():
         logger.info("Vivado process already running")
         return _vivado_process
@@ -539,6 +543,9 @@ def run_tcl_command(command: str, timeout: Optional[float] = None) -> str:
     """
     global _command_pending, _design_open
 
+    if session_transport.enabled():
+        return session_transport.run(command, timeout if timeout is not None else 300)
+
     proc = ensure_vivado()
 
     # If a previous command timed out, wait for it to complete first
@@ -589,6 +596,8 @@ def run_tcl_command(command: str, timeout: Optional[float] = None) -> str:
 
 def run_tcl_script(script: str, timeout: Optional[float] = None) -> str:
     """Run a multiline Tcl script as one interactive Vivado command."""
+    if session_transport.enabled():
+        return run_tcl_command(script, timeout=timeout)  # one recorded, atomic bridge request
     encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
     if len(encoded) > 2048:
         variable = "__fdagents_script_" + hashlib.sha256(
@@ -639,6 +648,8 @@ def run_tcl_script(script: str, timeout: Optional[float] = None) -> str:
 def restart_vivado_process() -> str:
     """Kill and restart Vivado process."""
     global _design_open, _command_pending, _vivado_log_file, _vivado_journal_file
+    if session_transport.enabled():
+        raise RuntimeError("Session is externally owned; restart is disabled")
     cleanup_vivado()
     _design_open = False
     _command_pending = False
@@ -9317,6 +9328,11 @@ async def call_tool(name: str, arguments: dict):
     """Handle tool calls."""
     global _design_open
 
+    if session_transport.enabled() and name not in {
+        "open_checkpoint", "write_checkpoint", "report_route_status", "report_timing_summary",
+        "get_wns", "extract_critical_path_pins", "run_tcl",
+    }:
+        return [TextContent(type="text", text="Error: Tool disabled in bounded existing-session profile")]
     logger.info(f"Tool called: {name}")
 
     try:
@@ -9751,7 +9767,7 @@ async def call_tool(name: str, arguments: dict):
 
 async def main():
     """Main entry point."""
-    global _vivado_path, _vivado_log_file, _vivado_journal_file
+    global _vivado_path, _vivado_log_file, _vivado_journal_file, _design_open
 
     parser = argparse.ArgumentParser(description="Vivado MCP Server")
     parser.add_argument(
@@ -9781,6 +9797,9 @@ async def main():
     if args.vivado_journal:
         _vivado_journal_file = args.vivado_journal
 
+    if session_transport.enabled():
+        session_transport.verify()
+        _design_open = True  # attach contract: the external session already loaded a design
     logger.info("Starting Vivado MCP Server...")
 
     # Run the MCP server

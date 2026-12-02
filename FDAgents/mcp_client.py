@@ -19,6 +19,7 @@ import anyio
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from VivadoMCP import session_transport
 from .artifacts import sha256_file, validate_owned_candidate_path
 from .skills.base import parse_timing_summary_static
 
@@ -376,24 +377,26 @@ class MCPClient:
             "env": {**os.environ},
         }
 
-        # Start RapidWright
-        logger.info("Starting RapidWright MCP server...")
-        t0 = time.time()
-        rw_params = StdioServerParameters(**rw_config)
-        rw_transport = await self._rw_exit_stack.enter_async_context(
-            stdio_client(rw_params, errlog=self._rw_log_file)
-        )
-        rw_read, rw_write = rw_transport
-        self.rapidwright_session = await self._rw_exit_stack.enter_async_context(
-            ClientSession(rw_read, rw_write)
-        )
-        await self.rapidwright_session.initialize()
-        logger.info(f"RapidWright MCP started in {time.time()-t0:.2f}s")
+        if os.environ.get("PACT_VIVADO_ONLY") != "1":
+            # Start RapidWright
+            logger.info("Starting RapidWright MCP server...")
+            t0 = time.time()
+            rw_params = StdioServerParameters(**rw_config)
+            rw_transport = await self._rw_exit_stack.enter_async_context(
+                stdio_client(rw_params, errlog=self._rw_log_file)
+            )
+            rw_read, rw_write = rw_transport
+            self.rapidwright_session = await self._rw_exit_stack.enter_async_context(
+                ClientSession(rw_read, rw_write)
+            )
+            await self.rapidwright_session.initialize()
+            logger.info(f"RapidWright MCP started in {time.time()-t0:.2f}s")
 
         # Start Vivado
         await self._start_vivado_server()
 
-        logger.info("Both MCP servers connected")
+        logger.info("Vivado-only MCP connected" if os.environ.get("PACT_VIVADO_ONLY") == "1"
+                    else "Both MCP servers connected")
 
     async def cleanup(self) -> None:
         """Release all resources."""
@@ -462,6 +465,8 @@ class MCPClient:
 
     async def _reconnect_vivado_server(self) -> None:
         """Replace a failed Vivado MCP transport without touching RapidWright."""
+        if session_transport.enabled():
+            raise RuntimeError("External session recovery requires explicit reconciliation")
         old_stack = self._vivado_exit_stack
         self.vivado_session = None
         self._vivado_exit_stack = AsyncExitStack()
@@ -485,6 +490,8 @@ class MCPClient:
         unavailable, only the Vivado MCP server is recreated; RapidWright stays
         connected.
         """
+        if session_transport.enabled():
+            raise RuntimeError("External Vivado cannot be restarted by PACT")
         checkpoint: Optional[Path] = None
         if restore_checkpoint is not None:
             checkpoint = Path(restore_checkpoint).expanduser().resolve()
@@ -548,6 +555,8 @@ class MCPClient:
         self, tool_name: str, arguments: dict, timeout: float = 300.0
     ) -> str:
         """Call RapidWright while the caller owns ``_rw_probe_lock``."""
+        if os.environ.get("PACT_VIVADO_ONLY") == "1":
+            raise RuntimeError("RapidWright is disabled for the native-only control")
         if (
             tool_name != "initialize_rapidwright"
             and tool_name not in _RAPIDWRIGHT_IDENTITY_PRESERVING_TOOLS
@@ -607,6 +616,8 @@ class MCPClient:
         self, tool_name: str, arguments: dict, timeout: float = 300.0
     ) -> str:
         """Call Vivado while the caller owns ``_vivado_lock``."""
+        if session_transport.enabled():
+            session_transport.require_known_outcome()
         if self.vivado_session is None:
             raise RuntimeError("Vivado MCP session is not connected")
         logger.debug(f"[VIV] {tool_name} args={str(arguments)[:200]}")
@@ -620,6 +631,8 @@ class MCPClient:
             logger.info(f"[VIV] {tool_name} completed in {elapsed:.2f}s")
             return _extract_tool_response("VIV", tool_name, result)
         except asyncio.TimeoutError:
+            if session_transport.enabled():
+                session_transport.mark_uncertain("MCP client timeout")
             logger.error(f"[VIV] {tool_name} TIMED OUT after {time.time()-t0:.2f}s")
             raise
         except MCPToolError as e:
@@ -629,7 +642,13 @@ class MCPClient:
             else:
                 logger.error(f"[VIV] {tool_name} returned error: {e}")
             raise
+        except asyncio.CancelledError:
+            if session_transport.enabled():
+                session_transport.mark_uncertain("MCP client cancellation")
+            raise
         except Exception as e:
+            if session_transport.enabled():
+                session_transport.mark_uncertain("MCP transport exception")
             logger.error(f"[VIV] {tool_name} FAILED after {time.time()-t0:.2f}s: {e}")
             raise
 
