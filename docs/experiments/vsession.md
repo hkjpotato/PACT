@@ -60,3 +60,9 @@ The 19 tests ran on local CPython 3.13.15 with MCP 1.28.1; upstream's complete a
 ## Where RW could be added later
 
 First retain the native-only action and result as the control. Then test one declared additional RW feature/policy against the same input, action budget and native labels. A route-tree detour is geometry, not a timing model; a previous maximum-detour-first experiment is not evidence of a useful predictor. Keep the classifier/selector and the timing authority separate. Changing the router to PartialRouter is a different intervention and needs its own comparison.
+
+## Existing PACT RW cooperation to reuse
+
+Upstream already contains `FDAgents/skills/selective_branch_reroute.py`. It starts from native critical-path pins, calls RW `analyze_route_connections`, ranks certificate-safe connections by geometric detour, removes only selected sink branches through RW, writes a scratch DCP, then returns to Vivado for preserved-route repair and measurement. This is a different skill from `critical_net_reroute`; reuse it for a subsequent cooperative trial rather than invent another branch-repair framework. It edits the handoff checkpoint, so it is a checkpoint-cooperation trial, not evidence-only selection.
+
+Its selection rule uses geometry, not the RW timing model. The separate RW MCP tool `report_approx_timing` constructs `TimingManager`/`TimingGraph`; its existence does not mean a particular skill invokes it. That RW stage remains disabled in the first control. Loading readable netlists, unintended helper Vivado startup, RW package integrity and native acceptance still need checking before enabling it on a private design.
