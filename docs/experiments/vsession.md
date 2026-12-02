@@ -15,7 +15,8 @@ The first experiment is a bounded invocation of the upstream Vivado-only skill, 
 ## State
 
 - Fork and upstream identity recorded.
-- Transport and local safety tests: pending.
+- Existing-session transport and Vivado-only MCP selection implemented.
+- 19 local control/safety tests pass, including the actual upstream skill with mocked tools.
 - Native experiment: pending network/VPN, allocation and licence.
 - No FPGA result is implied by an offline test.
 
@@ -26,3 +27,36 @@ Run the PACT process in the same verified allocation/node as the existing sessio
 Select `PACT_VIVADO_BACKEND=vsession` explicitly. Missing/expired/wrong-node session, command errors or observation failures must fail closed. On a command timeout, stop submitting and inspect the existing session; never replay automatically or restart it. Keep this research session exclusive during a trial because the loaded design is mutable shared state.
 
 Private baseline identities, paths and native results belong in the private experiment workbench, not this public fork.
+
+## Running after network access returns
+
+Use the existing workbench to obtain one reviewed allocation/session. Do not launch this from a login shell. Run the following process with `srun --overlap --exact --jobid=...` on that session's allocated node; set CPU/thread limits consistent with the allocation. Confirm no other client is changing the design during this trial.
+
+```bash
+export PACT_VIVADO_BACKEND=vsession
+export PACT_VIVADO_ONLY=1
+export PACT_VSESSION_SCRIPT=/path/to/staged/tools/vivado_session/vsession.py
+export PACT_VSESSION_DIR=/path/to/existing/session
+/path/to/pact/python experiments/vsession/run_native_skill.py \
+  --dcp /path/to/the/session/original.dcp --clock i_clk
+```
+
+The runner checks allocation before importing the agent or reading a DCP, verifies the original against the session-launch identity, and explicitly loads it before baseline measurement. It permits one candidate / a 600 s skill budget inside a 720 s trial, with 120 s reserved for restoration and 60 s for MCP cleanup (900 s overall orchestration budget). The Slurm guard requires another 60 s reserve and the actual allocation hard deadline remains authoritative. It calls the unchanged upstream `CriticalNetRerouteSkill` with its default window selector, fanout cap 80 and `delay_group` route mode. No LLM or RW backend is started. Candidate output and reports remain in a private subfolder of the external session. The original is restored only when the command outcome is known; session lifetime stays with the external owner.
+
+This is a whole-net trial with upstream `-preserve -tns_cleanup` and a fallback if delay routing fails. It is not the same action as a single physical-branch reroute. Keep requested commands and actual fallback output. The skill's routing-legal result remains provisional; complete timing, functional and constraint acceptance is a separate gate.
+
+A durable `pact-inflight.json` is written before submission and cleared only on an authoritative success/Tcl-error response; a process crash therefore leaves a reconciliation gate. Unknown bridge/client timeout, cancellation or transport error creates `pact-uncertain.json` in the external session. It blocks fresh MCP processes too. Inspect the backend with the existing workbench, reconcile the in-flight command and design state, then explicitly clear that marker; no automatic retry, restart or rollback is performed under uncertainty. Closing the MCP transport does not kill the external Vivado.
+
+Only the seven tools used by this bounded native skill are enabled in attach mode. This is trusted generated Tcl, not a sandbox for arbitrary scripts. Other PACT tools, including isolated Vivado workers, are disabled in this profile.
+
+## Offline checks
+
+```bash
+python -m unittest discover -s tests -p 'test_vsession*.py' -v
+```
+
+The 19 tests ran on local CPython 3.13.15 with MCP 1.28.1; upstream's complete artifact specifies 3.13.14. Native-node environment/version compatibility remains unverified. Mock timing values are test fixtures, never native experiment labels. No farm connection or EDA startup was attempted in this offline phase.
+
+## Where RW could be added later
+
+First retain the native-only action and result as the control. Then test one declared additional RW feature/policy against the same input, action budget and native labels. A route-tree detour is geometry, not a timing model; a previous maximum-detour-first experiment is not evidence of a useful predictor. Keep the classifier/selector and the timing authority separate. Changing the router to PartialRouter is a different intervention and needs its own comparison.

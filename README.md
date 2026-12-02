@@ -1,5 +1,7 @@
 # PACT Artifact
 
+Fork experiment: [attach to an existing verified Slurm/Vivado session](docs/experiments/vsession.md). Native experiment pending; offline integration tests are not FPGA results.
+
 [English](README.md) | [简体中文](README.zh_CN.md)
 
 PACT (Post-route Agentic Checkpoint Tuning) optimizes implemented AMD FPGA
