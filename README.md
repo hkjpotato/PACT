@@ -1,6 +1,6 @@
 # PACT Artifact
 
-Fork experiment: [attach to an existing verified Slurm/Vivado session](docs/experiments/vsession.md). Native experiment pending; offline integration tests are not FPGA results.
+Fork experiment: [attach to an existing verified Slurm/Vivado session](docs/experiments/vsession.md). Two bounded upstream skills have now run on a private design. This is an integration/skill trial, not a reproduction of the complete PACT optimizer.
 
 [English](README.md) | [简体中文](README.zh_CN.md)
 

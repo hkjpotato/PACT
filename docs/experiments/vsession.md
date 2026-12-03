@@ -17,7 +17,7 @@ The first experiment is a bounded invocation of the upstream Vivado-only skill, 
 - Fork and upstream identity recorded.
 - Existing-session transport and Vivado-only MCP selection implemented.
 - 19 local control/safety tests pass, including the actual upstream skill with mocked tools.
-- Native experiment: pending network/VPN, allocation and licence.
+- Two private native trials completed: the default native selector found no applicable target; the cooperative branch skill generated a provisional candidate and returned it to native measurement. Full agent/policy execution has **not** been performed.
 - No FPGA result is implied by an offline test.
 
 ## Runtime contract
@@ -55,7 +55,7 @@ Only the seven tools used by this bounded native skill are enabled in attach mod
 python -m unittest discover -s tests -p 'test_vsession*.py' -v
 ```
 
-The 19 tests ran on local CPython 3.13.15 with MCP 1.28.1; upstream's complete artifact specifies 3.13.14. Native-node environment/version compatibility remains unverified. Mock timing values are test fixtures, never native experiment labels. No farm connection or EDA startup was attempted in this offline phase.
+The 19 tests ran on local CPython 3.13.15 with MCP 1.28.1; upstream's complete artifact specifies 3.13.14. The bounded skills also ran on a guarded Linux node with CPython 3.13.18 and Vivado 2026.1.1; that does not qualify the complete agent or the reference 2025.1 environment. Mock timing values are test fixtures, never native experiment labels. The 19 tests themselves are offline; later native trials are separate evidence.
 
 ## Where RW could be added later
 
@@ -72,3 +72,9 @@ Its selection rule uses geometry, not the RW timing model. The separate RW MCP t
 `--mode cooperative` reuses the upstream `selective_branch_reroute` skill with one branch/candidate and its original geometric/certificate rules. Set `PACT_VIVADO_ONLY=0`, `PACT_RW_NO_VIVADO=1`, `PACT_RW_BINDING` to a private exact DCP/readable-EDIF/JAR manifest, and `PACT_RW_JVM` to the reviewed Linux libjvm. The strict JPype initializer uses 4 GiB / 2 active processors and reports actual Java/class origin; it refuses an unowned prestarted JVM. Every RW tool call rechecks allocation. No helper Vivado may be started for EDIF extraction; a missing binding is a gate, not a fallback.
 
 Four additional offline binding tests cover exact paired loading, foreign DCP refusal, changed netlist refusal and unowned JVM refusal. This is a runtime/loading adaptation, not a change to either upstream selection or routing algorithm.
+
+## What this fork does not yet establish
+
+The current runner calls two upstream skills directly. It does not invoke the full `python -m FDAgents.agent ... --no-llm` optimization policy or the LLM policy. The seven-tool attach profile is intentionally too narrow for the full optimizer's feature extraction, central measurement and action catalogue. Do not label the skill trial as a PACT system reproduction or as a comparison of the contest finalists.
+
+The next full-policy port must preserve upstream selection/acceptance and reuse this transport, while qualifying its required tool surface and blocking helper/isolated Vivado launches. Keep private benchmark/results in the external workbench. Algorithmic edits, if any, require separate commits from transport changes.
