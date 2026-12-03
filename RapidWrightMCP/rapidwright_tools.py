@@ -1032,11 +1032,16 @@ def initialize_rapidwright(jvm_max_memory: str = "4G") -> Dict[str, Any]:
     """
     global _initialized
 
+    if os.environ.get("PACT_RW_NO_VIVADO") == "1":
+        from RapidWrightMCP.checkpoint_binding import initialize_bound_runtime
+        result = initialize_bound_runtime()
+        _initialized = True
+        return result
+
     if _initialized:
         # Return version and path info even when already initialized
         try:
             import rapidwright
-            import os
             from com.xilinx.rapidwright.device import Device
             version = str(Device.RAPIDWRIGHT_VERSION)
             install_path = os.path.dirname(rapidwright.__file__)
@@ -1060,7 +1065,6 @@ def initialize_rapidwright(jvm_max_memory: str = "4G") -> Dict[str, Any]:
         return result
 
     try:
-        import os
 
         # Point at the repo-local RapidWright submodule so we always pick up
         # the expected Python and Java classes for this checkout.
@@ -1247,7 +1251,8 @@ def read_checkpoint(dcp_path: str) -> Dict[str, Any]:
 
         logger.info(f"Loading design from {dcp_file}")
         source_digest = _sha256_file(dcp_file)
-        design = Design.readCheckpoint(str(dcp_file))
+        from RapidWrightMCP.checkpoint_binding import read_design
+        design = read_design(Design, dcp_file)
         if _sha256_file(dcp_file) != source_digest:
             raise RuntimeError("input checkpoint changed while it was being loaded")
         _current_design = design
@@ -3143,7 +3148,8 @@ def _reload_current_design_from_seed() -> bool:
             raise RuntimeError("exact input checkpoint digest changed")
         from com.xilinx.rapidwright.design import Design
 
-        reloaded = Design.readCheckpoint(_current_design_source)
+        from RapidWrightMCP.checkpoint_binding import read_design
+        reloaded = read_design(Design, _current_design_source)
         if _sha256_file(_current_design_source) != _current_design_source_sha256:
             raise RuntimeError("exact input checkpoint changed while being reloaded")
         _current_design = reloaded

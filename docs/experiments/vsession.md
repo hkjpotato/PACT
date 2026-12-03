@@ -66,3 +66,9 @@ First retain the native-only action and result as the control. Then test one dec
 Upstream already contains `FDAgents/skills/selective_branch_reroute.py`. It starts from native critical-path pins, calls RW `analyze_route_connections`, ranks certificate-safe connections by geometric detour, removes only selected sink branches through RW, writes a scratch DCP, then returns to Vivado for preserved-route repair and measurement. This is a different skill from `critical_net_reroute`; reuse it for a subsequent cooperative trial rather than invent another branch-repair framework. It edits the handoff checkpoint, so it is a checkpoint-cooperation trial, not evidence-only selection.
 
 Its selection rule uses geometry, not the RW timing model. The separate RW MCP tool `report_approx_timing` constructs `TimingManager`/`TimingGraph`; its existence does not mean a particular skill invokes it. That RW stage remains disabled in the first control. Loading readable netlists, unintended helper Vivado startup, RW package integrity and native acceptance still need checking before enabling it on a private design.
+
+## Bounded cooperative mode
+
+`--mode cooperative` reuses the upstream `selective_branch_reroute` skill with one branch/candidate and its original geometric/certificate rules. Set `PACT_VIVADO_ONLY=0`, `PACT_RW_NO_VIVADO=1`, `PACT_RW_BINDING` to a private exact DCP/readable-EDIF/JAR manifest, and `PACT_RW_JVM` to the reviewed Linux libjvm. The strict JPype initializer uses 4 GiB / 2 active processors and reports actual Java/class origin; it refuses an unowned prestarted JVM. Every RW tool call rechecks allocation. No helper Vivado may be started for EDIF extraction; a missing binding is a gate, not a fallback.
+
+Four additional offline binding tests cover exact paired loading, foreign DCP refusal, changed netlist refusal and unowned JVM refusal. This is a runtime/loading adaptation, not a change to either upstream selection or routing algorithm.

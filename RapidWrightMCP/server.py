@@ -1239,6 +1239,14 @@ async def list_tools() -> list[Tool]:
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> list[TextContent]:
     """Execute a tool and return the result."""
+    if os.environ.get("PACT_RW_NO_VIVADO") == "1" and name not in {
+        "initialize_rapidwright", "read_checkpoint", "write_checkpoint", "get_design_info",
+        "analyze_route_connections", "selective_unroute_sink_branches",
+    }:
+        return [TextContent(type="text", text=json.dumps({"error":"Tool disabled in bounded cooperative profile"}))]
+    if os.environ.get("PACT_RW_NO_VIVADO") == "1":
+        from VivadoMCP import session_transport
+        session_transport.verify(float((arguments or {}).get("timeout", 300)))
     try:
         logger.info(f"Tool called: {name} with arguments: {arguments}")
         
