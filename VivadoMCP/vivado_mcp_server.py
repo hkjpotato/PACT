@@ -7693,7 +7693,7 @@ server = Server("vivado-mcp")
 @server.list_tools()
 async def list_tools():
     """List available Vivado tools."""
-    return [
+    tools = [
         Tool(
             name="open_checkpoint",
             description="Open a Vivado Design Checkpoint (.dcp) file. Closes any currently open design first.",
@@ -9321,6 +9321,10 @@ async def list_tools():
             },
         ),
     ]
+    if session_transport.enabled():
+        allowed = session_transport.allowed_tools()
+        return [tool for tool in tools if tool.name in allowed]
+    return tools
 
 
 @server.call_tool()
@@ -9328,11 +9332,13 @@ async def call_tool(name: str, arguments: dict):
     """Handle tool calls."""
     global _design_open
 
-    if session_transport.enabled() and name not in {
-        "open_checkpoint", "write_checkpoint", "report_route_status", "report_timing_summary",
-        "get_wns", "extract_critical_path_pins", "run_tcl",
-    }:
-        return [TextContent(type="text", text="Error: Tool disabled in bounded existing-session profile")]
+    if session_transport.enabled():
+        try:
+            allowed = session_transport.allowed_tools()
+        except RuntimeError as exc:
+            return [TextContent(type="text", text=f"Error: {exc}")]
+        if name not in allowed:
+            return [TextContent(type="text", text="Error: Tool disabled in existing-session profile")]
     logger.info(f"Tool called: {name}")
 
     try:

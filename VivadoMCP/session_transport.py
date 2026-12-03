@@ -9,6 +9,49 @@ from pathlib import Path
 
 _uncertain = False
 
+# Capabilities of the existing-session adapter, not changes to upstream policy.
+BOUNDED_SKILL_TOOLS = frozenset({
+    "open_checkpoint", "write_checkpoint", "report_route_status", "report_timing_summary",
+    "get_wns", "extract_critical_path_pins", "run_tcl",
+})
+OPTIMIZER_NATIVE_TOOLS = BOUNDED_SKILL_TOOLS | frozenset({
+    "get_critical_high_fanout_nets", "report_timing_path_profile",
+    "extract_critical_path_cells", "phys_opt_design",
+})
+
+
+def allowed_tools() -> frozenset[str]:
+    """Resolve an explicit attach profile; never enable workers by implication."""
+    profile = os.environ.get("PACT_VSESSION_PROFILE", "bounded-skill")
+    if profile == "bounded-skill":
+        return BOUNDED_SKILL_TOOLS
+    if profile == "optimizer-native":
+        if os.environ.get("PACT_VIVADO_ONLY") != "1":
+            raise RuntimeError("optimizer-native requires PACT_VIVADO_ONLY=1; RW is unavailable")
+        return OPTIMIZER_NATIVE_TOOLS
+    raise RuntimeError("Unknown PACT_VSESSION_PROFILE; refusing capability fallback")
+
+
+def tool_arguments(name: str, arguments: dict, timeout: float) -> dict:
+    """Give native handlers an inner deadline inside the client's wait budget.
+
+    Every tool in this profile declares a numeric timeout.  Preserve shorter
+    explicit budgets and caller dictionaries; leave the original skill profile
+    and owned-process transport unchanged.
+    """
+    if not enabled():
+        return arguments
+    allowed = allowed_tools()
+    if os.environ.get("PACT_VSESSION_PROFILE", "bounded-skill") != "optimizer-native" or name not in allowed:
+        return arguments
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Native command timeout must be positive and finite")
+    inner = timeout - min(10.0, timeout / 2.0)
+    explicit = arguments.get("timeout", inner)
+    if isinstance(explicit, bool) or not isinstance(explicit, (int, float)) or not math.isfinite(explicit) or explicit <= 0:
+        raise ValueError("Explicit native tool timeout must be positive and finite")
+    return {**arguments, "timeout": min(explicit, inner)}
+
 
 def enabled() -> bool:
     backend = os.environ.get("PACT_VIVADO_BACKEND", "owned")
@@ -54,6 +97,7 @@ def verify(timeout: float = 300):
     require_known_outcome()
     if not enabled():
         raise RuntimeError("vsession backend not selected")
+    allowed_tools()
     if not os.environ.get("SLURM_JOB_ID", "").isdigit():
         raise RuntimeError("No real SLURM_JOB_ID; no connection or tool startup")
     if not math.isfinite(timeout) or timeout <= 0:

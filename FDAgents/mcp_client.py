@@ -319,6 +319,10 @@ class MCPClient:
 
     async def start_servers(self) -> None:
         """Start and connect to both MCP servers."""
+        if session_transport.enabled():
+            # Validate before either MCP child starts; native opt-in must not
+            # accidentally bring up RW because its separate switch was omitted.
+            session_transport.allowed_tools()
         script_dir = Path(__file__).parent.parent.resolve()
 
         rapidwright_log = self._server_run_dir / "rapidwright.log"
@@ -620,6 +624,7 @@ class MCPClient:
             session_transport.require_known_outcome()
         if self.vivado_session is None:
             raise RuntimeError("Vivado MCP session is not connected")
+        arguments = session_transport.tool_arguments(tool_name, arguments, timeout)
         logger.debug(f"[VIV] {tool_name} args={str(arguments)[:200]}")
         t0 = time.time()
         try:

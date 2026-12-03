@@ -47,7 +47,7 @@ This is a whole-net trial with upstream `-preserve -tns_cleanup` and a fallback 
 
 A durable `pact-inflight.json` is written before submission and cleared only on an authoritative success/Tcl-error response; a process crash therefore leaves a reconciliation gate. Unknown bridge/client timeout, cancellation or transport error creates `pact-uncertain.json` in the external session. It blocks fresh MCP processes too. Inspect the backend with the existing workbench, reconcile the in-flight command and design state, then explicitly clear that marker; no automatic retry, restart or rollback is performed under uncertainty. Closing the MCP transport does not kill the external Vivado.
 
-Only the seven tools used by this bounded native skill are enabled in attach mode. This is trusted generated Tcl, not a sandbox for arbitrary scripts. Other PACT tools, including isolated Vivado workers, are disabled in this profile.
+The default `bounded-skill` attach profile enables only the seven tools used by this bounded native skill. This is trusted generated Tcl, not a sandbox for arbitrary scripts. Other PACT tools, including isolated Vivado workers, are disabled in this profile.
 
 ## Offline checks
 
@@ -77,4 +77,40 @@ Four additional offline binding tests cover exact paired loading, foreign DCP re
 
 The current runner calls two upstream skills directly. It does not invoke the full `python -m FDAgents.agent ... --no-llm` optimization policy or the LLM policy. The seven-tool attach profile is intentionally too narrow for the full optimizer's feature extraction, central measurement and action catalogue. Do not label the skill trial as a PACT system reproduction or as a comparison of the contest finalists.
 
-The next full-policy port must preserve upstream selection/acceptance and reuse this transport, while qualifying its required tool surface and blocking helper/isolated Vivado launches. Keep private benchmark/results in the external workbench. Algorithmic edits, if any, require separate commits from transport changes.
+## Opt-in full-policy native profile
+
+The complete upstream `FDAgents.agent --no-llm` entry can use a restricted native
+transport profile:
+
+```bash
+export PACT_VIVADO_BACKEND=vsession
+export PACT_VSESSION_PROFILE=optimizer-native
+export PACT_VIVADO_ONLY=1
+```
+
+This adds four original handlers to the default seven: `get_critical_high_fanout_nets`,
+`report_timing_path_profile`, `extract_critical_path_cells`, and `phys_opt_design`.
+They use the existing recorded Tcl transport. Phys-opt WNS/report/route/checkpoint
+fallbacks are already covered by the default tools. Optional structural/operator
+tools and isolated workers remain unavailable; their refusal must remain missing
+capability/evidence, never substitute successful or invented measurements.
+Discovery advertises only the selected profile's tools. Unknown profiles fail
+closed. Native mode requires RW disabled before either MCP child starts.
+
+In this profile only, the MCP client copies arguments and supplies the handler's
+numeric `timeout` inside the outer client timeout (10s margin, or half the budget
+for calls shorter than 20s). A shorter explicit timeout is retained; a longer one
+is capped. For example, an outer 4800s phys-opt call receives 4790s internally.
+This prevents an omitted argument from silently selecting a short handler default;
+it does not extend the policy/session/allocation deadline. The default skill and
+owned-process transports keep their prior timeout behavior. A multi-command
+report can still exhaust its outer budget; uncertainty blocks further submissions.
+
+Selection, acceptance, clock handling, skill algorithms and scheduler resources
+are unchanged. This enables the full policy entry with limited native capabilities,
+not the complete action catalogue or a contest reproduction. Submission/replay
+finalizers and other Python-side worker entrypoints are outside this MCP allowlist's
+control and need separate qualification; do not infer they are safe merely because
+their similarly named MCP tools are blocked. The external launcher owns the
+pre-agent Slurm guard, original-artifact restore and total deadline. No full-policy
+native result is established by the offline profile tests.
