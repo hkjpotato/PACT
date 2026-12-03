@@ -138,6 +138,7 @@ def make_node(
         "route_legal": measurement.get("route_legal"),
         "placed_legal": measurement.get("placed_legal"),
         "unplaced_primitives": measurement.get("unplaced_primitives"),
+        **({"measurement_extra": dict(measurement["measurement_extra"])} if measurement.get("measurement_extra") else {}),
         "hold_legal": measurement.get("hold_legal"),
         "pulse_legal": measurement.get("pulse_legal"),
         "clock_identity_preserved": measurement.get(

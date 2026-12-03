@@ -114,3 +114,25 @@ control and need separate qualification; do not infer they are safe merely becau
 their similarly named MCP tools are blocked. The external launcher owns the
 pre-agent Slurm guard, original-artifact restore and total deadline. No full-policy
 native result is established by the offline profile tests.
+
+## Experimental macro-container placement gate (off by default)
+
+`PACT_PLACEMENT_GATE=non-macro` is allowed only with the existing
+`optimizer-native` / `PACT_VIVADO_ONLY=1` context. Strict placement remains the
+default. Do not enable this experiment without a separate native baseline census.
+The shared `VivadoMCP/placement_profile.tcl` procedure `pact_placement_report`
+returns `raw_unplaced`, `certified_macros`, `blocking_unplaced` and diagnostics.
+Bootstrap and every candidate measurement use the same procedure.
+
+Only an actual `PRIMITIVE_LEVEL=MACRO` container with nonempty literal descendants
+can be certified. Escaped full-NAME glob results are checked again against the
+literal name plus slash boundary. Every non-MACRO descendant must explicitly be
+LEAF or INTERNAL and PLACED with nonempty LOC/BEL; unknown/missing properties,
+empty matches and query failures block certification. No vendor REF_NAME whitelist
+or instance-name exemption is used. Raw, macro, certified and blocking counts are
+retained in measurement extras; the original unplaced field holds the blocking
+count. A fresh native `bitstream_checks` DRC must have zero errors and critical
+warnings before adapted placement or measurement completion can pass. This is an
+opt-in compatibility experiment, not proof that a particular FPGA design qualifies
+or a change to the default contest placement gate. Offline fixtures do not supply
+native qualification; if the census fails, leave the flag off.

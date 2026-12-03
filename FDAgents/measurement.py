@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Optional
@@ -14,6 +15,61 @@ from .skills.base import (
     parse_route_status_static,
     parse_timing_summary_static,
 )
+
+
+def _placement_gate() -> str:
+    profile = os.environ.get("PACT_PLACEMENT_GATE", "strict")
+    if profile == "strict":
+        return profile
+    if profile != "non-macro" or any(os.environ.get(k) != v for k, v in {
+        "PACT_VIVADO_BACKEND": "vsession", "PACT_VSESSION_PROFILE": "optimizer-native",
+        "PACT_VIVADO_ONLY": "1",
+    }.items()):
+        raise ValueError("non-macro placement gate requires existing optimizer-native / Vivado-only")
+    return profile
+
+
+def _non_macro_placement_tcl() -> str:
+    helper = Path(__file__).resolve().parents[1] / "VivadoMCP" / "placement_profile.tcl"
+    return "source " + _tcl_braced(helper) + "\n" + r'''set census [pact_placement_report]
+puts "FDAGENTS_PLACEMENT_CENSUS:$census"
+puts "FDAGENTS_RAW_UNPLACED_PRIMITIVES:[dict get $census raw_unplaced]"
+puts "FDAGENTS_MACRO_UNPLACED_PRIMITIVES:[dict get $census macro_unplaced]"
+puts "FDAGENTS_CERTIFIED_MACROS:[dict get $census certified_macros]"
+puts "FDAGENTS_UNPLACED_PRIMITIVES:[dict get $census blocking_unplaced]"
+puts [report_drc -ruledecks bitstream_checks -return_string]
+set drc_errors 0; set drc_critical 0
+foreach violation [get_drc_violations -quiet] {
+    set severity [string toupper [get_property SEVERITY $violation]]
+    switch -- $severity {
+        ERROR {incr drc_errors}
+        "CRITICAL WARNING" {incr drc_critical}
+        WARNING - ADVISORY - INFO {}
+        default {error {unknown DRC severity}}
+    }
+}
+puts "FDAGENTS_DRC_BITSTREAM:1"
+puts "FDAGENTS_DRC_ERRORS:$drc_errors"
+puts "FDAGENTS_DRC_CRITICAL:$drc_critical"
+'''
+
+
+def _placement_extra(report: str) -> dict:
+    def count(marker):
+        values = re.findall(rf"^{marker}:(\d+)\s*$", report, re.MULTILINE)
+        if len(values) != 1:
+            raise ValueError(f"missing/duplicate native placement evidence: {marker}")
+        return int(values[0])
+    raw = count("FDAGENTS_RAW_UNPLACED_PRIMITIVES")
+    macro = count("FDAGENTS_MACRO_UNPLACED_PRIMITIVES")
+    physical = count("FDAGENTS_UNPLACED_PRIMITIVES")
+    certified = count("FDAGENTS_CERTIFIED_MACROS")
+    if raw != certified + physical or not 0 <= certified <= macro <= raw or count("FDAGENTS_DRC_BITSTREAM") != 1:
+        raise ValueError("inconsistent native placement/default DRC evidence")
+    return {"placement_gate_profile": "non-macro", "raw_unplaced_primitives": raw,
+            "macro_unplaced_primitives": macro, "certified_macro_unplaced_primitives": certified, "blocking_unplaced_primitives": physical,
+            "native_bitstream_drc_errors": count("FDAGENTS_DRC_ERRORS"),
+            "native_bitstream_drc_critical_warnings": count("FDAGENTS_DRC_CRITICAL")}
 
 
 def failed_measurement(reason: str = "") -> dict:
@@ -157,6 +213,11 @@ async def measure_candidate(
     """
     dcp_path = Path(dcp_path).expanduser().resolve()
     measurement = failed_measurement()
+    try:
+        placement_gate = _placement_gate()
+    except ValueError as exc:
+        measurement["legality_reason"] = str(exc)
+        return measurement
     if not dcp_path.is_file():
         measurement["legality_reason"] = f"candidate artifact missing: {dcp_path}"
         return measurement
@@ -211,14 +272,14 @@ async def measure_candidate(
         placement_report = await mcp.call_vivado(
             "run_tcl",
             {
-                "command": (
+                "command": _non_macro_placement_tcl() if placement_gate == "non-macro" else (
                     "puts \"FDAGENTS_UNPLACED_PRIMITIVES:"
                     "[llength [get_cells -hier -quiet -filter "
                     "{IS_PRIMITIVE && STATUS == UNPLACED "
                     "&& REF_NAME != GND && REF_NAME != VCC}]]\""
                 )
             },
-            timeout=120.0,
+            timeout=300.0 if placement_gate == "non-macro" else 120.0,
         )
         clock_period = await _contest_clock_period(mcp, cfg)
         contest_wns = await _contest_clock_wns(mcp, cfg)
@@ -226,6 +287,14 @@ async def measure_candidate(
         measurement["legality_reason"] = f"central measurement failed: {exc}"
         return measurement
 
+    extra = {}
+    if placement_gate == "non-macro":
+        try:
+            extra = _placement_extra(placement_report)
+        except ValueError as exc:
+            measurement["legality_reason"] = str(exc)
+            return measurement
+    drc_ok = not extra or (extra["native_bitstream_drc_errors"] == 0 and extra["native_bitstream_drc_critical_warnings"] == 0)
     timing = parse_timing_summary_static(timing_report)
     route = parse_route_status_static(route_report)
     wns = contest_wns
@@ -239,7 +308,7 @@ async def measure_candidate(
     unplaced_primitives = (
         int(placement_match.group(1)) if placement_match is not None else None
     )
-    complete = all(
+    complete = drc_ok and all(
         value is not None
         for value in (
             clock_period,
@@ -253,7 +322,7 @@ async def measure_candidate(
     )
     route_legal = routed_ok is True if routed_ok is not None else None
     placed_legal = (
-        unplaced_primitives == 0 if unplaced_primitives is not None else None
+        unplaced_primitives == 0 and drc_ok if unplaced_primitives is not None else None
     )
     hold_legal = whs >= 0.0 if whs is not None else None
     pulse_legal = wpws >= 0.0 if wpws is not None else None
@@ -271,7 +340,9 @@ async def measure_candidate(
         and clock_identity_preserved is True
         and timing_xdc_preserved is True
     )
-    if not complete:
+    if not drc_ok:
+        reason = "native bitstream DRC contains errors or critical warnings"
+    elif not complete:
         reason = "central measurement incomplete"
     elif not verdict.ok:
         reason = verdict.reason
@@ -288,6 +359,7 @@ async def measure_candidate(
     fmax = calculate_fmax(wns, clock_period)
     eligible = bool(complete and all_contest_legal and verdict.ok and fmax is not None)
     return {
+        **({"measurement_extra": extra} if extra else {}),
         "clock_period_ns": float(clock_period) if clock_period is not None else None,
         "wns_ns": float(wns) if wns is not None else None,
         "fmax_mhz": float(fmax) if fmax is not None else None,
