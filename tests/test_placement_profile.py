@@ -96,6 +96,9 @@ if {[dict get [pact_placement_report] blocking_unplaced]!=1} {error {missing BEL
 dict set cells {io[0]/leaf} BEL BUF
 dict set cells {io[0]/leaf} PRIMITIVE_LEVEL UNKNOWN
 if {[dict get [pact_placement_report] blocking_unplaced]!=1} {error {unknown level exempted}}
+dict set cells {io[0]/leaf} PRIMITIVE_LEVEL INTERNAL
+dict set cells {io[0]} NAME {}
+if {[dict get [pact_placement_report] blocking_unplaced]!=1} {error {missing macro NAME exempted}}
 puts FIXTURE_OK
 '''
         result=subprocess.run(['tclsh'],input=fixture,text=True,capture_output=True,env={**os.environ,'HELPER':str(helper)},timeout=5)

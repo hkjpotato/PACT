@@ -6,13 +6,18 @@ proc pact_placement_report {} {
     set raw [get_cells -hier -quiet -filter {IS_PRIMITIVE && STATUS == UNPLACED && REF_NAME != GND && REF_NAME != VCC}]
     set certified 0; set macros 0; set rows {}
     foreach cell $raw {
-        set name $cell; catch {set name [get_property NAME $cell]}
+        set name $cell; set name_ok 1
+        if {[catch {set name [get_property NAME $cell]}] || $name eq ""} {set name_ok 0}
         set level {}; catch {set level [get_property PRIMITIVE_LEVEL $cell]}
         if {$level ne "MACRO"} {
             lappend rows [dict create name $name level $level certified 0 reason non_macro_unplaced]
             continue
         }
         incr macros
+        if {!$name_ok} {
+            lappend rows [dict create name $name level $level certified 0 reason missing_macro_name]
+            continue
+        }
         set ok 1; set physical 0; set sample {}; set reason {}
         set prefix "$name/"
         # Match full hierarchical NAME, then independently verify a literal
